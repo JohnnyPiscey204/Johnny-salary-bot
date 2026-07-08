@@ -8,6 +8,25 @@ Hệ thống được thiết kế dựa trên sự kết hợp giữa **Telegra
 
 ## 🚀 Chi Tiết Các Phiên Bản Cập Nhật (Changelog)
 
+### 👑 v3.0.0 - "Giám Đốc Tài Chính" Johnny: Quản Lý Mục Tiêu & Báo Cáo Đa Chiều
+*Nâng tầm từ ghi chép thu chi đơn thuần sang phân tích tài chính chiến lược dựa trên Hashtag và Mục tiêu (Goals).*
+
+* **[FEATURE] Hệ Thống Hashtag Đa Năng: Hỗ trợ gắn thẻ #hashtag cho mọi khoản chi (Dự chi... #hashtag). Tự động quét và phân loại từ cả hai nguồn Budget và Goals.
+* **[FEATURE] Quản Lý Mục Tiêu (Goals Management):
+Cú pháp mục tiêu [#hashtag] [Số tiền] [Tên dự án] để khởi tạo mục tiêu.
+Bot tự động theo dõi tiến độ chi tiêu thực tế dựa trên các khoản đã gắn #hashtag.
+Tự động đánh dấu ✅ Đã xong trong Sheet Goals khi tiến độ đạt 100%.
+* **[FEATURE] Báo Cáo Thống Kê Đa Chiều:
+Thống kê năm: Báo cáo tổng thu nhập và chi phí thực tế theo năm.
+Thống kê tháng: Menu chọn tháng trực quan để xem nhanh tình hình tài chính theo kỳ.
+Thống kê Hashtag: Trực quan hoá tiến độ mục tiêu bằng thanh Progress Bar phong cách Cyberpunk, phân biệt rõ giữa "Mục tiêu tài chính" và "Chi tiêu phát sinh/tự do" (như #khac, #Spay).
+* **[FEATURE] Thông Minh Hóa Gạch Nợ (Smart Pay):
+xong [Mã ID] [Số tiền thực tế]: Bot tự động cập nhật số tiền chi tiêu thực tế, lưu vết lịch sử nếu chênh lệch với dự kiến, và thông báo ngay lập tức khoản tiết kiệm được hoặc vượt ngân sách.
+* **[FIX BUG] Đột Phá Regex: Nâng cấp bộ quét tiền "Vạn năng", không còn phụ thuộc vị trí đầu/cuối câu. Tách biệt hoàn toàn giữa Mã ID và Số tiền, xoá bỏ tình trạng nhầm lẫn lệnh.
+* **[FIX BUG] Tối Ưu UX: Khắc phục lỗi hiển thị Markdown (xung đột dấu gạch dưới _ với Telegram entities), bịt lỗi báo cáo HTML khi Google Sheets quá tải, và sửa lỗi "rơi" biến percent khi thống kê mục tiêu.
+
+---
+
 ### 🌟 v2.0.0 - Kỷ Nguyên Tương Tác: Ultimate Wizard & Phân Trang (Bản Cập Nhật Hiện Tại)
 *Thay đổi toàn bộ kiến trúc UI/UX, chuyển từ gõ lệnh thủ công sang hệ thống Menu thông minh tương tác đa luồng.*
 

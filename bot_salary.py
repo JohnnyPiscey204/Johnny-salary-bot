@@ -22,9 +22,9 @@ def run():
     app.run(host='0.0.0.0', port=port)
 
 # --- 2. CẤU HÌNH ---
-TOKEN_TELEGRAM = os.environ.get('TOKEN_TELEGRAM', 'YOUR_TELEGRAM_BOT_TOKEN_HERE')
-FILE_KEY_JSON = 'google_creds.json'
-FILE_SHEET_NAME = os.environ.get('FILE_SHEET_NAME', 'Piscey_Salary_Tracker')
+TOKEN_TELEGRAM = '8611295413:AAFhA75QnwPR6zWvuouHDZEZKeRKkHEA_d4'
+FILE_KEY_JSON = 'daidong-salary-bot-721c7a320180.json' 
+FILE_SHEET_NAME = 'Piscey_Salary_Tracker'
 
 # --- 3. KẾT NỐI ---
 scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
@@ -35,6 +35,7 @@ sheet_data = spreadsheet.worksheet("Data")
 sheet_dash = spreadsheet.worksheet("Dashboard")
 sheet_hist = spreadsheet.worksheet("History")
 sheet_budget = spreadsheet.worksheet("Budget") 
+sheet_goals = spreadsheet.worksheet("Goals")
 
 pending_add = {}
 
@@ -111,9 +112,10 @@ def main_menu():
     markup = types.ReplyKeyboardMarkup(row_width=2, resize_keyboard=True)
     btn_check = types.KeyboardButton('📊 Báo Cáo Tài Chính')
     btn_budget = types.KeyboardButton('💸 Tình Hình Thu Chi') 
+    btn_stats = types.KeyboardButton('📈 Thống Kê & Mục Tiêu') # Nút mới
+    btn_delete = types.KeyboardButton('🗑️ Xoá Khoản Chi') 
     btn_help = types.KeyboardButton('ℹ️ Hướng dẫn')
-    btn_delete = types.KeyboardButton('🗑️ Xoá Khoản Chi') # ĐÃ ĐỔI TÊN NÚT
-    markup.add(btn_check, btn_budget, btn_delete, btn_help)
+    markup.add(btn_check, btn_budget, btn_stats, btn_delete, btn_help)
     return markup
 
 @bot.message_handler(commands=['start'])
@@ -372,38 +374,46 @@ def text_budget_report(message):
 def generate_budget_report(chat_id, month_str):
     try:
         m_part, y_part = map(int, month_str.split('/'))
-        current_ky_luong = f"Tháng {m_part:02d}/{y_part}"
+        current_ky_luong = f"Tháng {m_part:02d}/{y_part}" # Đã chuyển tư duy thành Kỳ Chi Tiêu
         now = datetime.now()
 
-        b2_val = sheet_dash.acell('B2').value
-        _, m_dash = map(int, b2_val.split('/'))
+        # --- 1. LOGIC VẮT CẦU: Ngân sách tiêu Tháng X = Lương Tháng (X-1) ---
+        prev_m = m_part - 1 if m_part > 1 else 12
+        prev_y = y_part if m_part > 1 else y_part - 1
         
-        luong_du_kien = 0
+        luong_thang_truoc = 0
         note_luong = ""
-        
-        if m_part == m_dash and y_part == now.year:
-            try:
-                cell_tong_luong = sheet_dash.find("Tổng lương thực nhận sau BHXH")
-                luong_raw = sheet_dash.cell(cell_tong_luong.row, 2).value
-                luong_du_kien = int(re.sub(r'[^\d]', '', str(luong_raw))) if luong_raw else 0
-                note_luong = "(Đang cày cuốc 🏃)"
-            except: pass
-        else:
-            all_hist = sheet_hist.get_all_values()
-            for row in all_hist[1:]:
-                if len(row) > 0 and (row[0].startswith(f"Tháng {m_part:02d}") or row[0].startswith(f"Tháng {m_part} ")):
-                    thuc_nhan_str = row[2] if len(row) > 2 else ""
-                    du_tinh_str = row[1] if len(row) > 1 else ""
-                    if thuc_nhan_str and str(thuc_nhan_str).strip() != "":
-                        luong_du_kien = int(re.sub(r'[^\d]', '', str(thuc_nhan_str)))
-                        note_luong = "(Lương thực nhận 💸)"
-                    else:
-                        try: luong_du_kien = int(re.sub(r'[^\d]', '', str(du_tinh_str)))
-                        except: luong_du_kien = 0
-                        note_luong = "(Lấy từ Sổ cái 📦)"
-                    break
-            if luong_du_kien == 0: note_luong = "(Chưa có dữ liệu ⏳)"
 
+        # Lấy lương tháng trước từ Sổ cái (History)
+        all_hist = sheet_hist.get_all_values()
+        for row in all_hist[1:]:
+            if len(row) > 0 and (row[0].startswith(f"Tháng {prev_m:02d}") or row[0].startswith(f"Tháng {prev_m} ")):
+                thuc_nhan_str = row[2] if len(row) > 2 else ""
+                du_tinh_str = row[1] if len(row) > 1 else ""
+                if thuc_nhan_str and str(thuc_nhan_str).strip() != "":
+                    luong_thang_truoc = int(re.sub(r'[^\d]', '', str(thuc_nhan_str)))
+                    note_luong = "(Đã thực nhận 💸)"
+                else:
+                    try: luong_thang_truoc = int(re.sub(r'[^\d]', '', str(du_tinh_str)))
+                    except: luong_thang_truoc = 0
+                    note_luong = "(Dự kiến từ sổ cái 📦)"
+                break
+        
+        # Nếu Sổ cái chưa có, ngó qua Dashboard xem có đang cày cuốc không
+        if luong_thang_truoc == 0:
+            b2_val = sheet_dash.acell('B2').value
+            _, m_dash = map(int, b2_val.split('/'))
+            if prev_m == m_dash and prev_y == now.year:
+                try:
+                    cell_tong_luong = sheet_dash.find("Tổng lương thực nhận sau BHXH")
+                    luong_raw = sheet_dash.cell(cell_tong_luong.row, 2).value
+                    luong_thang_truoc = int(re.sub(r'[^\d]', '', str(luong_raw))) if luong_raw else 0
+                    note_luong = "(Đang cày cuốc 🏃)"
+                except: pass
+            else:
+                note_luong = "(Chưa có dữ liệu lương ⏳)"
+
+        # Đọc Budget Sheet lấy danh sách dự chi của tháng hiện tại
         all_rows = sheet_budget.get_all_values()
         danh_sach_chi = []
         tong_du_chi = 0
@@ -425,41 +435,76 @@ def generate_budget_report(chat_id, month_str):
                     icon = "🟥"
                 danh_sach_chi.append(f"{icon} `[{m_id}]` {ten}: `{format_vnd(tien)} đ` ({trang_thai})")
 
-        pm = m_part + 1 if m_part < 12 else 1
-        py = y_part if m_part < 12 else y_part + 1
+        # --- 2. LOGIC DÒNG TIỀN THỰC TẾ (ĐÃ FIX PHÂN BIỆT THỜI GIAN) ---
+        # Ngày kích hoạt ngân sách này (Mùng 10 của tháng m_part)
+        payday_start = datetime(y_part, m_part, 10).date()
+        if payday_start.weekday() == 5: payday_start -= timedelta(days=1)
+        elif payday_start.weekday() == 6: payday_start += timedelta(days=1)
 
-        payday = datetime(py, pm, 10).date()
-        if payday.weekday() == 5: payday -= timedelta(days=1)
-        elif payday.weekday() == 6: payday += timedelta(days=1)
+        # Ngày kết thúc ngân sách này (Mùng 10 của tháng sau)
+        pm_end = m_part + 1 if m_part < 12 else 1
+        py_end = y_part if m_part < 12 else y_part + 1
+        payday_end = datetime(py_end, pm_end, 10).date()
+        if payday_end.weekday() == 5: payday_end -= timedelta(days=1)
+        elif payday_end.weekday() == 6: payday_end += timedelta(days=1)
 
-        delta_nhan_nay = (payday - now.date()).days
-        tien_tu_do = luong_du_kien - tong_du_chi
+        tien_tu_do = luong_thang_truoc - tong_du_chi
 
-        response = f"💸 **KẾ HOẠCH THU CHI - THÁNG {m_part:02d}/{y_part}**\n━━━━━━━━━━━━━━━━━━\n"
-        response += f"💵 **Lương dự kiến:** `{format_vnd(luong_du_kien)} đ` {note_luong}\n\n"
+        # Format Message hiển thị
+        response = f"💸 **KẾ HOẠCH CHI TIÊU - NGÂN SÁCH THÁNG {m_part:02d}/{y_part}**\n━━━━━━━━━━━━━━━━━━\n"
+        response += f"💵 **Vốn từ Kỳ Lương T{prev_m:02d}:** `{format_vnd(luong_thang_truoc)} đ` {note_luong}\n\n"
 
         if danh_sach_chi:
-            response += "📝 **CÁC KHOẢN CẦN CHI:**\n" + "\n".join(danh_sach_chi) + "\n"
+            response += "📝 **CÁC KHOẢN DỰ CHI:**\n" + "\n".join(danh_sach_chi) + "\n"
         else:
-            response += "📝 **CÁC KHOẢN CẦN CHI:**\nChưa có kế hoạch chi tiêu nào.\n"
+            response += "📝 **CÁC KHOẢN DỰ CHI:**\nChưa có kế hoạch chi tiêu nào.\n"
         
         response += "━━━━━━━━━━━━━━━━━━\n"
-        response += f"➖ Tổng dự chi: `{format_vnd(tong_du_chi)} đ`\n"
+        response += f"➖ Tổng dự chi T{m_part}: `{format_vnd(tong_du_chi)} đ`\n"
         response += f"➖ Đã thanh toán: `{format_vnd(da_thanh_toan)} đ`\n\n"
         response += f"💰 **TIỀN TỰ DO CÒN LẠI:** **`{format_vnd(tien_tu_do)} đ`**\n"
 
-        if delta_nhan_nay > 0 and tien_tu_do >= 0:
-            muc_tieu = tien_tu_do // delta_nhan_nay
-            response += f"*(💡 Còn khoảng {delta_nhan_nay} ngày tới ngày nhận lương ({payday.strftime('%d/%m')}), tương đương mức tiêu vặt an toàn là: **{format_vnd(muc_tieu)} đ/ngày**)*"
-        elif delta_nhan_nay > 0 and tien_tu_do < 0:
-            response += "*(⚠️ BÁO ĐỘNG ĐỎ: Quỹ chi tiêu dự kiến đang vượt mức lương sếp ơi!)*"
-        elif delta_nhan_nay <= 0:
-            response += "*(🎉 Kỳ lương này đã qua ngày thanh toán!)*"
+        # Đánh giá trạng thái thời gian thông minh
+        if now.date() < payday_start:
+            # 1. KỲ NGÂN SÁCH TƯƠNG LAI
+            total_days = (payday_end - payday_start).days
+            if tien_tu_do >= 0:
+                muc_tieu = tien_tu_do // total_days
+                response += f"*(⏳ Ngân sách này sẽ kích hoạt vào {payday_start.strftime('%d/%m')} -> Mức tiêu dự kiến: **{format_vnd(muc_tieu)} đ/ngày**)*"
+            else:
+                response += "*(⚠️ BÁO ĐỘNG: Quỹ chi tiêu tương lai đang bị âm tiền!)*"
+                
+        elif payday_start <= now.date() < payday_end:
+            # 2. KỲ NGÂN SÁCH HIỆN TẠI ĐANG TIÊU (ĐA FIX CHỐT CỨNG HẠN MỨC GỐC)
+            total_days_in_period = (payday_end - payday_start).days # Tổng số ngày của cả kỳ (VD: 31 ngày)
+            delta_nhan_nay = (payday_end - now.date()).days # Số ngày còn lại thực tế
+            
+            if tien_tu_do >= 0:
+                # Tính hạn mức gốc cố định dựa trên tổng số ngày ban đầu của kỳ
+                muc_tieu_goc = tien_tu_do // total_days_in_period
+                
+                # Tính toán mức tiêu thực tế dựa trên số tiền còn lại chia cho số ngày còn lại (để sếp biết thực trạng)
+                muc_tieu_thuc_te = tien_tu_do // delta_nhan_nay
+                
+                response += f"*(💡 Mốc tiêu vặt an toàn cố định của kỳ này là: **{format_vnd(muc_tieu_goc)} đ/ngày**)*\n"
+                
+                # Cảnh báo thông minh nếu sếp đang tiêu quá tay khiến hạn mức thực tế bị kéo tụt xuống
+                if muc_tieu_thuc_te < muc_tieu_goc:
+                    response += f"*(⚠️ Sếp ơi, những ngày qua tiêu hơi lẹm rồi đấy! Hạn mức thực tế còn lại chỉ là: **{format_vnd(muc_tieu_thuc_te)} đ/ngày** thôi, thắt lưng buộc bụng lại nhé!)*"
+                else:
+                    response += f"*(🎉 Phong độ tốt! Hạn mức thực tế còn lại của sếp vẫn đang ở mức an toàn: **{format_vnd(muc_tieu_thuc_te)} đ/ngày**)*"
+            else:
+                response += "*(⚠️ BÁO ĐỘNG ĐỎ: Quỹ chi tiêu tháng này đang vượt mức lương sếp ơi!)*"
+                
+        else:
+            # 3. KỲ NGÂN SÁCH TRONG QUÁ KHỨ
+            response += "*(🎉 Kỳ ngân sách này đã qua ngày thanh toán!)*"
 
         bot.send_message(chat_id, response, parse_mode='Markdown')
     except Exception as e:
         bot.send_message(chat_id, f"❌ Lỗi tải báo cáo thu chi: {e}")
 
+        
 # --- WIZARD XOÁ KHOẢN CHI ---
 @bot.message_handler(func=lambda message: 'xoá' in message.text.lower() or 'xóa' in message.text.lower())
 def delete_process(message):
@@ -522,7 +567,7 @@ def delete_process(message):
                 ten_khoan_chi_cu = all_rows[row_index-1][2]
                 sheet_budget.delete_rows(row_index)
                 reindex_budget_sheet(target_ky_luong) 
-                sheet_budget.sort((1, 'asc'), range='A2:E1000') 
+                sheet_budget.sort((1, 'asc'), range='A2:F1000') 
                 bot.reply_to(message, f"🗑️ Đã xoá khoản chi **{ten_khoan_chi_cu}** `{target_id}`.\n✨ Số thứ tự các mã ID còn lại đã được tự động sắp xếp cuốn chiếu gọn gàng!", parse_mode='Markdown')
             return
         except Exception as e:
@@ -638,14 +683,219 @@ def confirm_actual_salary(message):
     except Exception as e:
         bot.reply_to(message, f"❌ Lỗi: {e}")
 
+# --- MENU THỐNG KÊ ĐA CHIỀU & MỤC TIÊU ---
+@bot.message_handler(func=lambda message: message.text == '📈 Thống Kê & Mục Tiêu')
+def show_stats_menu(message):
+    markup = types.InlineKeyboardMarkup(row_width=1)
+    btn_thang = types.InlineKeyboardButton("📅 Thống kê theo Tháng", callback_data="stats_list_month") # Nút Tháng đã trở lại
+    btn_nam = types.InlineKeyboardButton(f"📆 Thống kê Năm nay ({datetime.now().year})", callback_data=f"stats_year_{datetime.now().year}")
+    btn_hash = types.InlineKeyboardButton("🎯 Thống kê Mục tiêu & Hashtag", callback_data="stats_list_hash")
+    btn_cancel = types.InlineKeyboardButton("❌ Huỷ", callback_data="stats_cancel")
+    markup.add(btn_thang, btn_nam, btn_hash, btn_cancel)
+    bot.reply_to(message, "📊 Sếp muốn xuất báo cáo thống kê theo dạng nào?", reply_markup=markup)
+
+@bot.callback_query_handler(func=lambda call: call.data.startswith('stats_') or call.data.startswith('view_hash_') or call.data.startswith('stmonth_'))
+def handle_stats(call):
+    bot.answer_callback_query(call.id)
+    chat_id = call.message.chat.id
+    msg_id = call.message.message_id
+    
+    if call.data == 'stats_cancel':
+        bot.edit_message_text("❌ **Đã huỷ menu thống kê!**", chat_id, msg_id, parse_mode='Markdown')
+        return
+        
+    # 1. THỐNG KÊ TỔNG NĂM (Đã bỏ dòng "Giữ lại được")
+    if call.data.startswith('stats_year_'):
+        target_year = call.data.split('_')[2]
+        bot.edit_message_text(f"⏳ Đang tổng hợp dữ liệu thu chi cả năm {target_year}...", chat_id, msg_id)
+        try:
+            all_hist = sheet_hist.get_all_values()
+            tong_thu = 0
+            for row in all_hist[1:]:
+                if len(row) > 0 and str(target_year) in row[0]:
+                    tien_str = row[2] if len(row) > 2 and row[2].strip() else (row[1] if len(row) > 1 else "0")
+                    try: tong_thu += int(re.sub(r'[^\d]', '', str(tien_str)))
+                    except: pass
+                    
+            all_budget = sheet_budget.get_all_values()
+            tong_chi_thuc = 0
+            for row in all_budget[1:]:
+                if len(row) >= 5 and f"/{target_year}" in row[1]:
+                    if "✅" in row[4] or "xong" in row[4].lower():
+                        try: tong_chi_thuc += int(re.sub(r'[^\d]', '', str(row[3])))
+                        except: pass
+            
+            msg = f"📆 **BỨC TRANH TÀI CHÍNH NĂM {target_year}**\n━━━━━━━━━━━━━━━━━━\n"
+            msg += f"💵 **Tổng cày cuốc:** `{format_vnd(tong_thu)} đ`\n"
+            msg += f"💸 **Đã thực chi:** `{format_vnd(tong_chi_thuc)} đ`\n"
+            
+            bot.edit_message_text(msg, chat_id, msg_id, parse_mode='Markdown')
+        except Exception as e:
+            bot.edit_message_text(f"❌ Lỗi tính toán năm: {e}", chat_id, msg_id)
+
+    # 1.5. MENU LỰA CHỌN THÁNG
+    elif call.data == 'stats_list_month':
+        bot.edit_message_text("⏳ Đang tải danh sách các tháng...", chat_id, msg_id)
+        try:
+            all_rows = sheet_budget.get_all_values()
+            months = list(set([row[1] for row in all_rows[1:] if len(row) >= 2 and row[1].startswith("Tháng")]))
+            
+            def sort_key(m_str):
+                try:
+                    m, y = map(int, m_str.replace("Tháng ", "").split('/'))
+                    return y, m
+                except: return 0, 0
+            months.sort(key=sort_key, reverse=True)
+            
+            if not months:
+                bot.edit_message_text("⚠️ Chưa có dữ liệu tháng nào trong sổ!", chat_id, msg_id)
+                return
+                
+            markup = types.InlineKeyboardMarkup(row_width=3)
+            buttons = [types.InlineKeyboardButton(m.replace("Tháng ", ""), callback_data=f"stmonth_{m.replace('Tháng ', '')}") for m in months[:12]]
+            markup.add(*buttons)
+            markup.add(types.InlineKeyboardButton("❌ Huỷ", callback_data="stats_cancel"))
+            
+            bot.edit_message_text("📅 **Chọn tháng sếp muốn xem tổng quan:**", chat_id, msg_id, reply_markup=markup, parse_mode='Markdown')
+        except Exception as e:
+            bot.edit_message_text(f"❌ Lỗi tải danh sách tháng: {e}", chat_id, msg_id)
+
+    # 1.6. XỬ LÝ BÁO CÁO THÁNG
+    elif call.data.startswith('stmonth_'):
+        m_val = call.data.replace('stmonth_', '')
+        target_ky = f"Tháng {m_val}"
+        bot.edit_message_text(f"⏳ Đang tổng hợp dữ liệu **{target_ky}**...", chat_id, msg_id, parse_mode='Markdown')
+        try:
+            all_hist = sheet_hist.get_all_values()
+            tong_thu = 0
+            for row in all_hist[1:]:
+                if row[0].startswith(target_ky) or row[0].startswith(target_ky.replace("Tháng ", "Tháng 0")):
+                    tien_str = row[2] if len(row) > 2 and row[2].strip() else (row[1] if len(row) > 1 else "0")
+                    try: tong_thu = int(re.sub(r'[^\d]', '', str(tien_str)))
+                    except: pass
+                    break
+                    
+            all_budget = sheet_budget.get_all_values()
+            tong_chi = 0
+            for row in all_budget[1:]:
+                if len(row) >= 5 and row[1] == target_ky:
+                    if "✅" in row[4] or "xong" in row[4].lower():
+                        try: tong_chi += int(re.sub(r'[^\d]', '', str(row[3])))
+                        except: pass
+            
+            msg = f"📅 **THỐNG KÊ {target_ky}**\n━━━━━━━━━━━━━━━━━━\n"
+            msg += f"💵 **Thu nhập:** `{format_vnd(tong_thu)} đ`\n"
+            msg += f"💸 **Đã thực chi:** `{format_vnd(tong_chi)} đ`\n"
+            bot.edit_message_text(msg, chat_id, msg_id, parse_mode='Markdown')
+        except Exception as e:
+            bot.edit_message_text(f"❌ Lỗi báo cáo tháng: {e}", chat_id, msg_id)
+            
+    # 2. LIỆT KÊ CÁC HASHTAG TỪ CẢ GOALS VÀ BUDGET
+    elif call.data == 'stats_list_hash':
+        bot.edit_message_text("⏳ Đang quét sổ cái tìm các Hashtag sếp đã đặt ra...", chat_id, msg_id)
+        try:
+            all_goals = sheet_goals.get_all_values()
+            hash_goals = [row[0].strip() for row in all_goals[1:] if len(row) > 0 and row[0].strip().startswith('#')]
+            
+            all_budget = sheet_budget.get_all_values()
+            hash_budget = [row[5].strip() for row in all_budget[1:] if len(row) > 5 and row[5].strip().startswith('#')]
+            
+            # Gộp và lọc trùng lặp
+            hashtags = list(set(hash_goals + hash_budget))
+            
+            if not hashtags:
+                bot.edit_message_text("⚠️ Sổ của sếp chưa có Hashtag nào cả!", chat_id, msg_id)
+                return
+                
+            markup = types.InlineKeyboardMarkup(row_width=2)
+            for ht in hashtags:
+                markup.add(types.InlineKeyboardButton(ht, callback_data=f"view_hash_{ht}"))
+            markup.add(types.InlineKeyboardButton("❌ Huỷ", callback_data="stats_cancel"))
+            
+            bot.edit_message_text("🎯 **Chọn Hashtag/Mục tiêu sếp muốn xem tiến độ:**", chat_id, msg_id, reply_markup=markup, parse_mode='Markdown')
+        except Exception as e:
+            bot.edit_message_text(f"❌ Lỗi lấy danh sách Hashtag: {e}", chat_id, msg_id)
+            
+    # 3. THỐNG KÊ HASHTAG THÔNG MINH (XỬ LÝ ĐƯỢC #KHAC VÀ SỬA LỖI MARKDOWN)
+    elif call.data.startswith('view_hash_'):
+        target_hash = call.data.replace('view_hash_', '')
+        
+        bot.edit_message_text(f"⏳ Đang tính toán dữ liệu thu chi cho hashtag...", chat_id, msg_id)
+        try:
+            # Lấy thông số từ bảng Goals
+            all_goals = sheet_goals.get_all_values()
+            muc_tieu_tien = 0
+            ten_muc_tieu = ""
+            for row in all_goals[1:]:
+                if len(row) > 2 and row[0].strip().lower() == target_hash.lower():
+                    ten_muc_tieu = row[1]
+                    try: muc_tieu_tien = int(re.sub(r'[^\d]', '', str(row[2])))
+                    except: pass
+                    break
+                    
+            # Cộng dồn tiền đã THỰC CHI từ bảng Budget
+            all_budget = sheet_budget.get_all_values()
+            # --- CỘNG DỒN TIỀN VÀ TÍNH PHẦN TRĂM ---
+            da_gom = 0
+            for row in all_budget[1:]:
+                if len(row) >= 6 and target_hash.lower() in row[5].lower():
+                    if "✅" in row[4] or "xong" in row[4].lower():
+                        try: da_gom += int(re.sub(r'[^\d]', '', str(row[3])))
+                        except: pass
+
+            # --- TÍNH PHẦN TRĂM MỘT CÁCH AN TOÀN ---
+            percent = 0 # KHAI BÁO BIẾN TRƯỚC ĐỂ TRÁNH LỖI UNBOUND
+            if muc_tieu_tien > 0:
+                percent = min(100, int((da_gom / muc_tieu_tien) * 100))
+                
+                # CHỈ CẬP NHẬT TRẠNG THÁI NẾU CÓ MỤC TIÊU CỤ THỂ
+                if percent >= 100:
+                    for i, row in enumerate(all_goals[1:], start=2):
+                        if row[0].strip().lower() == target_hash.lower():
+                            sheet_goals.update_cell(i, 4, "✅ Đã xong")
+                            break
+            
+            # Fix lỗi Markdown: Sử dụng thẻ code backtick (`) thay vì in đậm để bảo vệ dấu gạch dưới
+            msg = f"🏷️ **THỐNG KÊ HASHTAG:** `{target_hash}`\n━━━━━━━━━━━━━━━━━━\n"
+            
+            if muc_tieu_tien > 0:
+                # TRƯỜNG HỢP 1: LÀ MỘT MỤC TIÊU CÓ ĐÍCH ĐẾN (VD: #mua_pc)
+                percent = min(100, int((da_gom / muc_tieu_tien) * 100))
+                filled = percent // 10
+                empty = 10 - filled
+                bar = f"[{'▓' * filled}{'░' * empty}]"
+                con_thieu = muc_tieu_tien - da_gom
+                
+                safe_ten = ten_muc_tieu.replace('_', '\\_') # Bảo vệ tên nếu lỡ có gạch dưới
+                
+                msg += f"📝 **Tên dự án:** {safe_ten}\n"
+                msg += f"💰 **Vốn cần thiết:** `{format_vnd(muc_tieu_tien)} đ`\n"
+                msg += f"✅ **Đã rót vào:** `{format_vnd(da_gom)} đ`\n"
+                msg += f"🚀 **Tiến độ:** {bar} **{percent}%**\n\n"
+                
+                if con_thieu > 0:
+                    msg += f"*(Còn thiếu `{format_vnd(con_thieu)} đ` nữa là kết thúc dự án!)*"
+                else:
+                    msg += "*(🎉 BINGO! Dự án đã hoàn tất giải ngân!)*"
+            else:
+                # TRƯỜNG HỢP 2: LÀ CHI TIÊU TỰ DO / PHÁT SINH (VD: #khac, #Spay)
+                msg += "*(Đây là hạng mục phân loại chi tiêu, không có hạn mức mục tiêu cụ thể)*\n\n"
+                msg += f"💸 **Tổng tiền đã chi cho `{target_hash}`:**\n"
+                msg += f"👉 **`{format_vnd(da_gom)} đ`**\n"
+                
+            bot.edit_message_text(msg, chat_id, msg_id, parse_mode='Markdown')
+        except Exception as e:
+            bot.edit_message_text(f"❌ Lỗi xuất báo cáo Hashtag: {e}", chat_id, msg_id)
+
+
 @bot.message_handler(func=lambda message: True)
 def process_input(message):
     original_text = message.text
     
     # --- FIX BUG KHOẢNG TRẮNG TIỀN TỆ ---
-    # Tự động "hút dính" các từ chỉ tiền tệ vào nhau (VD: "100 tỷ" -> "100tỷ", "1 củ rưỡi" -> "1củrưỡi", "4 tr 8" -> "4tr8")
-    original_text = re.sub(r'(\d+)\s+(tỷ|ty|tr|củ|cu|lít|lit|loét|k|đ|d|vnd)', r'\1\2', original_text, flags=re.IGNORECASE)
-    original_text = re.sub(r'(tỷ|ty|tr|củ|cu|lít|lit|loét|k)\s+(rưỡi|ruoi|\d+)', r'\1\2', original_text, flags=re.IGNORECASE)
+    # Tự động "hút dính" các từ chỉ tiền tệ vào nhau (Thêm \b để chặn bot hút nhầm vào chữ cái đầu của từ khác)
+    original_text = re.sub(r'(\d+)\s+(tỷ|ty|tr|củ|cu|lít|lit|loét|k|đ|d|vnd)\b', r'\1\2', original_text, flags=re.IGNORECASE)
+    original_text = re.sub(r'\b(tỷ|ty|tr|củ|cu|lít|lit|loét|k)\s+(rưỡi|ruoi|\d+)\b', r'\1\2', original_text, flags=re.IGNORECASE)
     
     text = original_text.lower().strip() 
     
@@ -667,20 +917,83 @@ def process_input(message):
             
             "💸 **3. SỔ SÁCH THU CHI (QUẢN LÝ THEO MÃ ID)**\n"
             "*(💡 Hỗ trợ đọc tiền lóng: `k`, `lít/loét`, `củ/tr`, `tỷ`, `rưỡi`...)*\n"
-            "🔹 **Thêm dự chi:** `dự chi t[X] [tên khoản] [số tiền]`\n"
-            "👉 *VD:* `dự chi t6 tiền mạng 3 lít` hoặc `dự chi t7/2028 mua nhà 3 tỷ`\n"
+            "🔹 **Thêm dự chi:** `dự chi t[X] [tên khoản] [#hashtag] [số tiền]`\n"
+            "👉 *VD:* `dự chi t6 tiền mạng 3 lít` hoặc `dự chi t7 Trả góp #dieuhoa 2tr`\n"
             "🔹 **Sửa khoản chi:** `sửa [mã ID] thành [tên mới] [số tiền mới]`\n"
             "👉 *VD:* `sửa 2606-01 thành Tiền điện 1 củ`\n"
             "🔹 **Gạch nợ (Đã chi):** `xong [mã ID]` hoặc `đã chi [mã ID]`\n"
             "🔹 **Xoá khoản chi:** `xoá [mã ID]` (Hoặc dùng Nút Menu)\n\n"
             
-            "🎮 **4. MENU NÚT BẤM (Gõ `/start` nếu bị ẩn)**\n"
+            "🎯 **4. QUẢN LÝ MỤC TIÊU (GOALS)**\n"
+            "🔹 **Tạo/Sửa mục tiêu:** `mục tiêu [#hashtag] [số tiền] [Tên dự án]`\n"
+            "👉 *VD:* `mục tiêu #mua_pc 30tr Quỹ tiết kiệm mua PC`\n\n"
+            
+            "🎮 **5. MENU NÚT BẤM (Gõ `/start` nếu bị ẩn)**\n"
             "📊 **Báo Cáo Tài Chính:** Xem tiến độ cày cuốc, đếm ngược ngày lương về.\n"
             "💸 **Tình Hình Thu Chi:** Xem chi tiết dự chi, tiền tự do (có phân trang).\n"
+            "📈 **Thống Kê & Mục Tiêu:** Xem tổng kết Thu/Chi cả năm và check % tiến độ hoàn thành Mục Tiêu.\n"
             "🗑️ **Xoá Khoản Chi:** Giao diện bấm nút lật trang để xóa siêu nhanh."
         )
         bot.reply_to(message, guide, parse_mode='Markdown')
         return
+    
+    # REGEX 0: QUẢN LÝ MỤC TIÊU (GOALS)
+    if text.startswith('mục tiêu') or text.startswith('muc tieu'):
+        try:
+            hash_match = re.search(r'(#\w+)', original_text)
+            if not hash_match:
+                bot.reply_to(message, "⚠️ Sếp chưa gắn hashtag cho mục tiêu rồi. VD: `Mục tiêu #PC 20tr Build máy mới`")
+                return
+            
+            hashtag = hash_match.group(1)
+            # Lọc bỏ chữ "mục tiêu" và "hashtag" để lấy phần lõi
+            clean_txt = re.sub(r'(?i)mục tiêu|muc tieu', '', original_text).replace(hashtag, '').strip()
+            
+            # Quét từng từ trong câu để tìm số tiền (Bất kể ở giữa hay cuối câu)
+            words = clean_txt.split()
+            money_val = 0
+            money_words = ""
+            for word in words:
+                val = parse_money(word)
+                if val > 0:
+                    money_val = val
+                    money_words = word
+                    break # Tìm thấy tiền là dừng quét luôn
+            
+            # Tách tên mục tiêu bằng cách rút ruột số tiền ra khỏi câu
+            if money_val > 0:
+                ten_muc_tieu = clean_txt.replace(money_words, '', 1).strip()
+                ten_muc_tieu = re.sub(r'\s+', ' ', ten_muc_tieu) # Dọn khoảng trắng thừa
+            else:
+                ten_muc_tieu = clean_txt
+                
+            if not ten_muc_tieu and money_val == 0:
+                bot.reply_to(message, "⚠️ Sếp nhập thiếu tên hoặc số tiền rồi.")
+                return
+
+            all_goals = sheet_goals.get_all_values()
+            row_idx = -1
+            for i, row in enumerate(all_goals):
+                if len(row) > 0 and row[0].strip().lower() == hashtag.lower():
+                    row_idx = i + 1; break
+                    
+            if row_idx == -1:
+                if money_val == 0:
+                    bot.reply_to(message, "⚠️ Mục tiêu mới cần có số tiền. VD: `mục tiêu #PC 20tr`")
+                    return
+                sheet_goals.append_row([hashtag, ten_muc_tieu, money_val, "🏃 Đang chạy"])
+                # FIX BỌC BACKTICK CHO HASHTAG Ở ĐÂY
+                bot.reply_to(message, f"🎯 **ĐÃ TẠO MỤC TIÊU MỚI!**\n🏷️ Hashtag: `{hashtag}`\n📝 Tên: {ten_muc_tieu}\n💰 Mục tiêu: `{format_vnd(money_val)} đ`", parse_mode='Markdown')
+            else:
+                if ten_muc_tieu: sheet_goals.update_cell(row_idx, 2, ten_muc_tieu)
+                if money_val > 0: sheet_goals.update_cell(row_idx, 3, money_val)
+                sheet_goals.update_cell(row_idx, 4, "🏃 Đang chạy")
+                # FIX BỌC BACKTICK CHO HASHTAG Ở ĐÂY
+                bot.reply_to(message, f"✏️ **ĐÃ CẬP NHẬT MỤC TIÊU `{hashtag}`!**\n📝 Tên mới: {ten_muc_tieu if ten_muc_tieu else 'Giữ nguyên'}\n💰 Tiền mới: `{format_vnd(money_val)} đ`" if money_val>0 else "Giữ nguyên", parse_mode='Markdown')
+            return
+        except Exception as e:
+            bot.reply_to(message, f"❌ Lỗi ghi mục tiêu: {e}")
+            return
 
     # REGEX 1: THÊM KHOẢN CHI MỚI
     if text.startswith('dự chi') or text.startswith('du chi'):
@@ -707,10 +1020,20 @@ def process_input(message):
             
             target_ky_luong = f"Tháng {m_val:02d}/{y}"
 
-            money_words = text.split()[-1]
-            money_val = parse_money(money_words)
+            # --- MẮT THẦN QUÉT TIỀN THÔNG MINH ---
+            words = text.split()
+            money_val = 0
+            money_words = ""
+            # Quét ngược từ cuối câu lên để ưu tiên chộp số tiền (Tránh nhầm với số trong tên khoản chi như "đợt 1")
+            for word in reversed(words):
+                val = parse_money(word)
+                if val > 0:
+                    money_val = val
+                    money_words = word
+                    break
+                    
             if money_val == 0:
-                bot.reply_to(message, "⚠️ Không nhận diện được số tiền sếp nhập ở cuối câu.")
+                bot.reply_to(message, "⚠️ Không nhận diện được số tiền trong câu lệnh của sếp.")
                 return
 
             # Cắt phần ngày tháng và số tiền ra để lấy Tên khoản chi nguyên chất
@@ -721,13 +1044,30 @@ def process_input(message):
             
             # 2. Xoá sạch cụm thời gian (t8, T8, Tháng 7, tháng 08/2028, v.v.)
             clean_text = re.sub(r'(?i)(?:t|tháng\s*)\d{1,2}(?:/|\s+)?(?:\d{4}|\d{2})?\b', '', clean_text, count=1)
+
+            # --- BÓC TÁCH HASHTAG ---
+            hashtag = ""
+            hashtag_match = re.search(r'#\w+', clean_text)
+            if hashtag_match:
+                hashtag = hashtag_match.group(0) # Lấy được #tiet_kiem_mua_pc
+                # Xóa hashtag khỏi tên khoản chi cho đỡ rác
+                clean_text = clean_text.replace(hashtag, '')
             
             # 3. Tách lấy tên khoản chi và gọt bỏ số tiền ở cuối câu
             words = clean_text.strip().split()
             ten_khoan_chi = " ".join(words[:-1]).strip()
             
+            # --- BÓC TÁCH HASHTAG TỪ TÊN KHOẢN CHI ---
+            hashtag = ""
+            hashtag_match = re.search(r'(#\w+)', original_text)
+            if hashtag_match:
+                hashtag = hashtag_match.group(1)
+                # Dọn sạch hashtag khỏi tên cho gọn
+                ten_khoan_chi = ten_khoan_chi.replace(hashtag, '').replace(hashtag.lower(), '').strip()
+            
             # 4. Dọn dẹp nốt dấu gạch chéo, dấu phẩy, hai chấm hoặc khoảng trắng thừa ở 2 đầu
             ten_khoan_chi = re.sub(r'^[\/\-\s,:]+|[\/\-\s,:]+$', '', ten_khoan_chi)
+            ten_khoan_chi = re.sub(r'\s+', ' ', ten_khoan_chi) # Ép khoảng trắng
 
             if not ten_khoan_chi:
                 bot.reply_to(message, "⚠️ Thiếu tên khoản chi tiêu rồi sếp.")
@@ -775,10 +1115,11 @@ def process_input(message):
                 
                 m_id = f"{year_code}{m_val:02d}-{stt:02d}" 
                 
-                sheet_budget.append_row([f"'{m_id}", target_ky_luong, ten_khoan_chi, money_val, "⏳ Chờ chi"], value_input_option='USER_ENTERED')
-                sheet_budget.sort((1, 'asc'), range='A2:E1000') 
+                # UPDATE CHÈN THÊM BIẾN hashtag VÀO CỘT F
+                sheet_budget.append_row([f"'{m_id}", target_ky_luong, ten_khoan_chi, money_val, "⏳ Chờ chi", hashtag], value_input_option='USER_ENTERED')
+                sheet_budget.sort((1, 'asc'), range='A2:F1000') 
                 
-                bot.reply_to(message, f"✅ **ĐÃ GHI SỔ THU CHI THÀNH CÔNG!**\n📌 Mã ID: `{m_id}`\n📅 Kỳ lương: **{target_ky_luong}**\n📝 Khoản chi: **{ten_khoan_chi}**\n💵 Số tiền: `{format_vnd(money_val)} đ`", parse_mode='Markdown')
+                bot.reply_to(message, f"✅ **ĐÃ GHI SỔ THU CHI THÀNH CÔNG!**\n📌 Mã ID: `{m_id}`\n📅 Kỳ chi tiêu: **{target_ky_luong}**\n📝 Khoản chi: **{ten_khoan_chi}**\n💵 Số tiền: `{format_vnd(money_val)} đ`", parse_mode='Markdown')
                 return
                 
         except Exception as e:
@@ -793,72 +1134,112 @@ def process_input(message):
                 # Tự động chèn gạch ngang
                 if '-' not in target_id: target_id = f"{target_id[:4]}-{target_id[4:]}"
                 
-                # Cắt chuỗi để lấy phần nội dung... (giữ nguyên phần sau)
                 parts = re.split(r'(?i)thành|thanh', original_text, maxsplit=1)
                 if len(parts) == 2:
                     new_content = parts[1].strip()
-                    money_words = new_content.split()[-1]
+                    
+                    # --- BÓC TÁCH HASHTAG KHI SỬA ---
+                    hashtag = ""
+                    hashtag_match = re.search(r'(#\w+)', new_content)
+                    if hashtag_match:
+                        hashtag = hashtag_match.group(1)
+                        # Rút hashtag ra khỏi nội dung
+                        new_content = new_content.replace(hashtag, '').strip()
+
+                    money_words = new_content.split()[-1] if new_content else ""
                     new_money = parse_money(money_words)
                     
-                    # BÀI HỌC MỚI: Chỉ cắt chữ cuối đi nếu đó thực sự là tiền (new_money > 0)
                     if new_money > 0:
                         new_name = new_content.rsplit(money_words, 1)[0].strip()
                     else:
-                        new_name = new_content # Bê nguyên xi nếu sếp chỉ đổi tên, không nhập tiền
+                        new_name = new_content 
                     
-                    if new_money == 0 and not new_name:
+                    if new_money == 0 and not new_name and not hashtag:
                         bot.reply_to(message, "⚠️ Sếp chưa nhập nội dung mới để sửa.")
                         return
 
                     all_rows = sheet_budget.get_all_values()
                     row_index = -1
                     for i, row in enumerate(all_rows):
-                        if len(row) > 0 and row[0] == target_id:
+                        if len(row) > 0 and row[0].replace("'", "") == target_id:
                             row_index = i + 1; break
 
                     if row_index == -1:
                         bot.reply_to(message, f"❓ Không tìm thấy mã khoản chi `{target_id}` để sửa.")
                     else:
                         if new_name:
-                            sheet_budget.update_cell(row_index, 3, new_name) # Cột C
+                            sheet_budget.update_cell(row_index, 3, new_name) # Cột C (Tên)
                         if new_money > 0:
-                            sheet_budget.update_cell(row_index, 4, new_money) # Cột D
+                            sheet_budget.update_cell(row_index, 4, new_money) # Cột D (Tiền)
+                        if hashtag:
+                            sheet_budget.update_cell(row_index, 6, hashtag) # Cột F (Hashtag)
                             
                         msg_reply = f"✏️ Đã cập nhật khoản `{target_id}`:\n"
-                        if new_name: msg_reply += f"Tên mới: **{new_name}**\n"
-                        if new_money > 0: msg_reply += f"Tiền mới: `{format_vnd(new_money)} đ`"
+                        if new_name: msg_reply += f"Tên: **{new_name}**\n"
+                        if new_money > 0: msg_reply += f"Tiền: `{format_vnd(new_money)} đ`\n"
+                        if hashtag: msg_reply += f"Tag: `{hashtag}`" # Bọc backtick chống lỗi Markdown
+                        
                         bot.reply_to(message, msg_reply, parse_mode='Markdown')
                 else:
-                    bot.reply_to(message, "⚠️ Sai cú pháp sửa. VD: `sửa 2606-01 thành Mua PC 4tr5`")
+                    bot.reply_to(message, "⚠️ Sai cú pháp sửa. VD: `sửa 2606-01 thành Mua PC #mua_pc 4tr5`")
                 return
             except Exception as e:
-                bot.reply_to(message, f"❌ Lỗi sửa khoản chi: {e}")
-                return
-
-    # REGEX 3: GẠCH NỢ
-    if text.startswith('xong') or text.startswith('đã chi') or text.startswith('da chi'):
-        id_match = re.search(r'(\d{4}-?\d{2})', text)
-        if id_match:
-            try:
-                target_id = id_match.group(1)
-                # Tự động chèn gạch ngang
-                if '-' not in target_id: target_id = f"{target_id[:4]}-{target_id[4:]}"            
-                all_rows = sheet_budget.get_all_values()
-    
-                row_index = -1
-                for i, row in enumerate(all_rows):
-                    if len(row) > 0 and row[0] == target_id:
-                        row_index = i + 1; break
-
-                if row_index == -1:
-                    bot.reply_to(message, f"❓ Không tìm thấy mã khoản chi `{target_id}` để gạch nợ.")
+                error_msg = str(e)
+                # Bịt mõm cái lỗi HTML 502 dài thò lò của Google
+                if "502" in error_msg or "<html" in error_msg.lower() or "Bad Gateway" in error_msg:
+                    bot.reply_to(message, "❌ Google Sheets vừa bị quá tải nhẹ. Sếp đợi 3 giây rồi gõ lại lệnh nhé!")
                 else:
-                    sheet_budget.update_cell(row_index, 5, "✅ Đã xong") # BUG 3 FIXED: Cột E
-                    bot.reply_to(message, f"✅ Khoản `{target_id}` (**{all_rows[row_index-1][2]}**) đã được đánh dấu là: **Đã xong**!", parse_mode='Markdown')
+                    bot.reply_to(message, f"❌ Lỗi sửa khoản chi: {e}")
                 return
-            except Exception as e:
-                bot.reply_to(message, f"❌ Lỗi gạch nợ: {e}")
-                return
+
+    # REGEX 3: GẠCH NỢ (PHIÊN BẢN CỰC KỲ NGHIÊM NGẶT)
+    if text.startswith('xong') or text.startswith('đã chi') or text.startswith('da chi'):
+        # 1. Tìm Mã ID trước (Dạng 2606-03 hoặc 260603)
+        id_match = re.search(r'(\d{4}-?\d{2}|\d{6})', text)
+        if not id_match:
+            bot.reply_to(message, "⚠️ Sếp chưa nhập đúng Mã ID. VD: `đã chi 2606-03`")
+            return
+            
+        target_id_raw = id_match.group(1)
+        target_id = f"{target_id_raw[:4]}-{target_id_raw[4:]}" if '-' not in target_id_raw else target_id_raw
+        
+        try:
+            # 2. Bóc tách số tiền ra khỏi phần còn lại của câu
+            # Xoá lệnh "xong/đã chi" và "mã ID" ra khỏi câu, chỉ để lại phần tiền
+            text_without_cmd = text.replace(id_match.group(0), '').replace('xong', '').replace('đã chi', '').replace('da chi', '').strip()
+            thuc_chi = parse_money(text_without_cmd) if text_without_cmd else 0
+
+            all_rows = sheet_budget.get_all_values()
+            row_index = -1
+            for i, row in enumerate(all_rows):
+                if len(row) > 0 and row[0].replace("'", "") == target_id:
+                    row_index = i + 1; break
+
+            if row_index == -1:
+                bot.reply_to(message, f"❓ Không tìm thấy mã khoản chi `{target_id}`.")
+            else:
+                ten_cu = all_rows[row_index-1][2]
+                try: tien_cu = int(re.sub(r'[^\d]', '', str(all_rows[row_index-1][3])))
+                except: tien_cu = 0
+
+                # 3. Xử lý logic gạch nợ
+                if thuc_chi > 0 and thuc_chi != tien_cu:
+                    ten_moi = f"{ten_cu} (Dự kiến: {format_vnd(tien_cu)}đ)"
+                    sheet_budget.update_cell(row_index, 3, ten_moi)
+                    sheet_budget.update_cell(row_index, 4, thuc_chi)
+                    sheet_budget.update_cell(row_index, 5, "✅ Đã xong")
+                    
+                    chenh_lech = tien_cu - thuc_chi
+                    msg = f"✅ Khoản `{target_id}` đã thanh toán!\n💸 Thực chi: `{format_vnd(thuc_chi)} đ`"
+                    msg += f"\n🎉 Tiết kiệm: `{format_vnd(chenh_lech)} đ`" if chenh_lech > 0 else f"\n⚠️ Vượt: `{format_vnd(abs(chenh_lech))} đ`"
+                    bot.reply_to(message, msg, parse_mode='Markdown')
+                else:
+                    sheet_budget.update_cell(row_index, 5, "✅ Đã xong") 
+                    bot.reply_to(message, f"✅ Khoản `{target_id}` (**{ten_cu}**) đã đánh dấu: **Đã xong**!", parse_mode='Markdown')
+            return
+        except Exception as e:
+            bot.reply_to(message, f"❌ Lỗi gạch nợ: {e}")
+            return
 
     # --- LOGIC CHẤM CÔNG CŨ ---
     try:
@@ -1051,10 +1432,10 @@ def handle_duplicate_add(call):
             
             m_id = f"{year_code}{m_val:02d}-{stt:02d}" 
             sheet_budget.append_row([f"'{m_id}", ky, ten, tien, "⏳ Chờ chi"], value_input_option='USER_ENTERED')
-            sheet_budget.sort((1, 'asc'), range='A2:E1000')
+            sheet_budget.sort((1, 'asc'), range='A2:F1000')
             
             # 3. TRẢ KẾT QUẢ CUỐI CÙNG
-            bot.edit_message_text(f"➕ **Đã tạo thêm một khoản chi mới độc lập!**\n📌 Mã ID: `{m_id}`\n📅 Kỳ lương: **{ky}**\n📝 Khoản chi: **{ten}**\n💵 Số tiền: `{format_vnd(tien)} đ`", chat_id, call.message.message_id, parse_mode='Markdown')
+            bot.edit_message_text(f"➕ **Đã tạo thêm một khoản chi mới độc lập!**\n📌 Mã ID: `{m_id}`\n📅 Kỳ chi tiêu: **{ky}**\n📝 Khoản chi: **{ten}**\n💵 Số tiền: `{format_vnd(tien)} đ`", chat_id, call.message.message_id, parse_mode='Markdown')
         
         # Dọn rác bộ nhớ sau khi bấm nút (Cực kỳ quan trọng để bot không bị loạn)
         del pending_add[chat_id]
@@ -1145,7 +1526,7 @@ def handle_inline_delete(call):
             else:
                 sheet_budget.delete_rows(row_index)
                 reindex_budget_sheet(target_ky_luong)
-                sheet_budget.sort((1, 'asc'), range='A2:E1000')
+                sheet_budget.sort((1, 'asc'), range='A2:F1000')
                 bot.edit_message_text(f"🗑️ Đã xoá khoản chi **{ten_khoan}** `{target_id}`.\n✨ Số thứ tự các mã ID còn lại đã được cuốn chiếu gọn gàng!", chat_id, msg_id, parse_mode='Markdown')
         except Exception as e:
             bot.edit_message_text(f"❌ Lỗi khi xoá: {e}", chat_id, msg_id)
