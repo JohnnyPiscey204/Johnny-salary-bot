@@ -23,8 +23,11 @@ def run():
 
 # --- 2. CẤU HÌNH ---
 TOKEN_TELEGRAM = '8611295413:AAFhA75QnwPR6zWvuouHDZEZKeRKkHEA_d4'
-FILE_KEY_JSON = 'daidong-salary-bot-721c7a320180.json' 
 FILE_SHEET_NAME = 'Piscey_Salary_Tracker'
+if os.environ.get('RENDER'):
+    FILE_KEY_JSON = '/etc/secrets/google_creds.json' 
+else:
+    FILE_KEY_JSON = 'daidong-salary-bot-721c7a320180.json'
 
 # --- 3. KẾT NỐI ---
 scope = ["https://spreadsheets.google.com/feeds", "https://www.googleapis.com/auth/drive"]
